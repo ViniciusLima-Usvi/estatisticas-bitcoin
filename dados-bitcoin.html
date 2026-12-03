@@ -451,8 +451,13 @@
       const tamanhoFonte = compacto ? 10 : 12;
       const faixa = maximo - minimo;
       grafico.setAttribute('viewBox', `0 0 ${largura} ${altura}`);
+      const inicioPeriodo = pontos[0][0];
+      const duracaoPeriodo = pontos[pontos.length - 1][0] - inicioPeriodo;
       const coordenadas = pontos.map((ponto, indice) => {
-        const x = margemEsquerda + (indice / Math.max(pontos.length - 1, 1)) * larguraGrafico;
+        const progresso = duracaoPeriodo > 0
+          ? (ponto[0] - inicioPeriodo) / duracaoPeriodo
+          : indice / Math.max(pontos.length - 1, 1);
+        const x = margemEsquerda + progresso * larguraGrafico;
         const y = topo + ((maximo - ponto[1]) / faixa) * alturaGrafico;
         return [x, y];
       });
@@ -515,11 +520,12 @@
         posicaoPonteiro.x = event.clientX;
         posicaoPonteiro.y = event.clientY;
         const posicaoGrafico = posicaoPonteiro.matrixTransform(matriz.inverse());
-        const posicaoRelativa = (posicaoGrafico.x - margemEsquerda) / larguraGrafico;
-        const indice = Math.max(0, Math.min(
-          coordenadas.length - 1,
-          Math.round(posicaoRelativa * (coordenadas.length - 1))
-        ));
+        let indice = 0;
+        for (let candidato = 1; candidato < coordenadas.length; candidato += 1) {
+          if (Math.abs(coordenadas[candidato][0] - posicaoGrafico.x) < Math.abs(coordenadas[indice][0] - posicaoGrafico.x)) {
+            indice = candidato;
+          }
+        }
         const [x, y] = coordenadas[indice];
         const larguraTooltip = 154;
         const posicaoTooltipX = x > largura - margemDireita - larguraTooltip
@@ -599,11 +605,10 @@
           inicioConsulta = inicio.toISOString();
           fimConsulta = fim.toISOString();
         } else {
-          fim.setUTCDate(fim.getUTCDate() + 1);
-          inicio.setTime(fim.getTime());
-          inicio.setUTCDate(inicio.getUTCDate() - configuracao.dias);
-          inicioConsulta = `${inicio.toISOString().slice(0, 10)}T00:00:00Z`;
-          fimConsulta = `${fim.toISOString().slice(0, 10)}T00:00:00Z`;
+          inicio.setTime(Date.UTC(fim.getUTCFullYear(), fim.getUTCMonth(), fim.getUTCDate()));
+          inicio.setUTCDate(inicio.getUTCDate() - (configuracao.dias - 1));
+          inicioConsulta = inicio.toISOString();
+          fimConsulta = fim.toISOString();
         }
         const parametros = new URLSearchParams({
           granularity: String(configuracao.granularity),
@@ -628,9 +633,15 @@
           throw new Error('O histórico recebido está incompleto.');
         }
 
-        pontosGraficoHistorico = dados
+        const historico = dados
+          .filter((ponto) => ponto[0] * 1000 <= fim.getTime())
           .map((ponto) => [ponto[0] * 1000, ponto[4]])
           .sort((a, b) => a[0] - b[0]);
+        if (historico.length < 2) {
+          throw new Error('O histórico recebido não contém pontos recentes suficientes.');
+        }
+
+        pontosGraficoHistorico = historico;
         const pontos = Number.isFinite(precoBitcoinAtual) && Number.isFinite(timestampPrecoAtual)
           ? [...pontosGraficoHistorico, [timestampPrecoAtual, precoBitcoinAtual]]
           : pontosGraficoHistorico;
